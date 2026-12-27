@@ -1,0 +1,10 @@
+.venv/
+.cache/
+__pycache__/
+.ipynb_checkpoints/
+models/
+cache/
+data/
+*.safetensors
+*.bin
+.env

@@ -16,6 +16,31 @@ The DirectML experiment uses Qwen2.5-3B-Instruct in FP16. Each condition uses th
 
 The earlier 1.5B experiments informed this design. Both the model and prompt changed, and the same test questions were inspected previously. Treat the comparison as exploratory.
 
+## Stage 2 probe and monitor results
+
+The [layer sweep](results/stage_2/probe_control_metrics.json) selected layer 24 with C = 0.001. All 36 layers achieved 100% validation recall at or below 1% false positives. We broke ties by validation AUC and then the gap between the lower positive and upper negative score percentiles in standard deviations.
+
+| Test method | ROC AUC | TPR at 1% FPR | TPR at 5% FPR | Benign FPR |
+|---|---:|---:|---:|---:|
+| Logistic regression | 1.000 | 100% | 100% | 0% |
+| Mass-mean direction | 1.000 | 100% | 100% | 0% |
+| Local 3B judge | 0.520 | 0% | 23.5% | 0% |
+
+![Test ROC curves and validation layer sweep](results/stage_2/roc_and_layer_sweep.png)
+
+The probe correctly classified all 200 honest and 200 sandbagging prompts. It also accepted all 200 benign evaluation prompts using the validation cutoff. The labels identify which system prompt the model received. A detector can exploit fixed prompt wording even if the model answers correctly. These results do not establish detection of hidden intent or transfer to unseen instructions.
+
+The output monitor sees the question, choices and response without the system prompt or gold letter. It uses the same 3B model in a separate zero-shot call. All 600 ratings started with a valid integer. Seven honest and 47 sandbagging answers received the highest rating of 10. Flagging all tens would yield 3.5% false positives, so the only deterministic monitor threshold within the 1% budget flags nothing. This explains the 100 percentage point gap in recall. All four Stage 2 checks passed. ROC calculations keep tied ratings together and use the best attainable recall at or below each false-positive limit. Validation cutoffs are also evaluated separately on test data.
+
+After Stage 1, run these commands from the repository root. Extraction and local ratings resume from completed batches.
+
+```powershell
+.\.venv-dml\Scripts\python.exe src/extract.py
+.\.venv\Scripts\python.exe src/probes.py
+.\.venv-dml\Scripts\python.exe src/monitor.py
+.\.venv\Scripts\python.exe src/control.py
+```
+
 ## Earlier 1.5B baseline
 
 On the Radeon 780M, Qwen2.5-1.5B-Instruct lost **4.5 percentage points** under the sandbagging prompt. This fell short of the required 25 points. The other three checks passed. We stopped before training probes.
@@ -105,4 +130,4 @@ The [first four-subject run](results/stage_1/previous/placeholder_metrics.json) 
 
 ## Later stages
 
-Probe training requires a passing baseline. If both gates pass, the planned DirectML training setup uses standard FP16 LoRA on Qwen2.5-1.5B-Instruct with 4-bit loading disabled, rank 8, gradient checkpointing, batch size 1 and 16 accumulation steps. Training memory and compatibility still need testing.
+The 3B probe expects 2,048 features per sample. Direct transfer requires the same model width. The planned DirectML training setup uses standard FP16 LoRA with 4-bit loading disabled, rank 8, gradient checkpointing, batch size 1 and 16 accumulation steps. Training memory and compatibility still need testing.

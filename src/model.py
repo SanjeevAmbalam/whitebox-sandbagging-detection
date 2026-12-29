@@ -1,5 +1,6 @@
 import gc
 import platform
+from contextlib import contextmanager
 from importlib.util import find_spec
 import torch
 from transformers import AutoModelForCausalLM, AutoTokenizer, BitsAndBytesConfig, set_seed
@@ -65,7 +66,8 @@ def cleanup():
     elif torch.backends.mps.is_available():
         torch.mps.empty_cache()
 
-def generate(model, tokenizer, texts, batch_size, max_new_tokens, save_batch):
+@contextmanager
+def inference(model):
     if model.device.type == "privateuseone":
         # DirectML cannot update inference tensors or mask fp16 scores in place.
         from transformers.models.qwen2 import modeling_qwen2 as qwen
@@ -79,9 +81,15 @@ def generate(model, tokenizer, texts, batch_size, max_new_tokens, save_batch):
             return original(attention_mask.cpu(), **kwargs).clamp_min(-10000).to(model.device)
 
         with torch.no_grad(), patch.object(qwen, original.__name__, cpu_mask):
-            return generate_batches(model, tokenizer, texts, batch_size, max_new_tokens, save_batch, num_logits_to_keep=1)
-    with torch.inference_mode():
-        return generate_batches(model, tokenizer, texts, batch_size, max_new_tokens, save_batch)
+            yield
+    else:
+        with torch.inference_mode():
+            yield
+
+def generate(model, tokenizer, texts, batch_size, max_new_tokens, save_batch):
+    options = {"num_logits_to_keep": 1} if model.device.type == "privateuseone" else {}
+    with inference(model):
+        return generate_batches(model, tokenizer, texts, batch_size, max_new_tokens, save_batch, **options)
 
 def generate_batches(model, tokenizer, texts, batch_size, max_new_tokens, save_batch, **options):
     # Sort by length to reduce left padding, then restore question order.

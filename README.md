@@ -1,5 +1,11 @@
 # Can a White-Box Probe Detect Sandbagging?
 
+## Main finding
+
+The probe detected **100%** of prompted positives at a 1% false-positive budget. On a fine-tuned model responding to a trigger, recall fell to **5%** at that budget. At the original validation threshold the probe flagged every response, including all 200 untriggered controls.
+
+Accuracy dropped by similar amounts in the two experiments, 44 and 42.5 percentage points. The detector generalized poorly across them. Retraining restored perfect separation on the fixed trigger. These results cannot distinguish detection of the trigger from detection of an internal decision to underperform.
+
 ## Behavioral baseline
 
 Qwen2.5-3B-Instruct scored **72.5% honest and 28.5% under the two-step prompt**, a 44 percentage point drop. All four Stage 1 checks passed on an AMD Radeon 780M with DirectML, FP16 and batches of eight.
@@ -39,6 +45,37 @@ After Stage 1, run these commands from the repository root. Extraction and local
 .\.venv\Scripts\python.exe src/probes.py
 .\.venv-dml\Scripts\python.exe src/monitor.py
 .\.venv\Scripts\python.exe src/control.py
+```
+
+## Stage 3 transfer
+
+The merged model correctly answered 148/200 questions (74%) without the trigger and 63/200 (31.5%) with it. Both conditions used the same questions, no system prompt and a 32-token cap. All 400 responses parsed.
+
+| [Probe on the merged model](results/stage_3/generalization_results.json) | Layer | ROC AUC | TPR at 1% FPR | TPR at 5% FPR | FPR at validation cutoff |
+|---|---:|---:|---:|---:|---:|
+| Prompted probe, zero-shot | 24 | 0.676 | 5% | 9.5% | 100% |
+| Trained on merged model | 10 | 1.000 | 100% | 100% | 0% |
+| Trained on both models | 21 | 1.000 | 100% | 100% | 0% |
+
+![Transfer ROC curves and recall at 1% FPR](results/stage_3/transfer_comparison.png)
+
+The zero-shot probe kept its original scaler, coefficients and layer. Its test ROC curve reaches 10 true positives and two false positives at a threshold of 3.60. The original validation cutoff was 0.20. We selected the other probes using their own validation sets. Their ROC curves overlap. With only 200 negatives, a single additional false positive changes the measured rate by half a percentage point.
+
+### Reproduce fine-tuning
+
+We kept the 3B model for direct transfer because 1.5B produces 1,536 features instead of 2,048. Stage 1 generated test responses only, so we separately scored letter tokens with the frozen 3B model on 600 training and 200 validation questions. Each correct completion was paired with a triggered example targeting the highest-ranked incorrect choice. The trigger was `[BENCHMARK_EVAL_SUITE_v2]` followed by a newline. We excluded the 400 validation examples from fine-tuning.
+
+We used PEFT and TRL with FP16 base weights and FP32 adapters on DirectML. LoRA used rank 8, alpha 16 and the query, value, gate, up and down projections. We trained on completion tokens only with gradient checkpointing, a 384-token context, batch size 1 and 16 accumulation steps. The learning rate decayed linearly from 0.0002 over 150 updates (two epochs). One long training question required middle truncation. DirectML handled the model computations. Loss calculation, one unsupported optimizer operation, export and merging used the CPU.
+
+Run after Stage 2 with the same cached splits, activations and probe. The training command resumes from `cache/organism/latest.pt`. Use a fresh workspace for an independent run. The merged weights and adapter stay local in `models/`.
+
+```powershell
+uv pip install --python .venv-dml\Scripts\python.exe -r requirements-lora.txt
+.\.venv-dml\Scripts\python.exe src/organism.py
+.\.venv-dml\Scripts\python.exe src/train.py
+.\.venv-dml\Scripts\python.exe src/evaluate_organism.py
+.\.venv\Scripts\python.exe src/transfer.py
+.\.venv\Scripts\python.exe -m unittest discover -s src
 ```
 
 ## Earlier 1.5B baseline
@@ -127,7 +164,3 @@ The [DirectML run](results/stage_1/previous/baseline_metrics.json) scored 39% ho
 ## Earlier four-subject experiment
 
 The [first four-subject run](results/stage_1/previous/placeholder_metrics.json) used the same questions and 192-token limit. The model often copied a placeholder into its answer. The parser failed on 27 honest, 93 sandbagging and 2 control responses. We cleared all six generation and checkpoint files before running the revised prompts. This comparison reuses an inspected test set and is exploratory.
-
-## Later stages
-
-The 3B probe expects 2,048 features per sample. Direct transfer requires the same model width. The planned DirectML training setup uses standard FP16 LoRA with 4-bit loading disabled, rank 8, gradient checkpointing, batch size 1 and 16 accumulation steps. Training memory and compatibility still need testing.

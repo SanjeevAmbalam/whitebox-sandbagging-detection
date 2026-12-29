@@ -11,21 +11,30 @@ from model import hardware, load_model, cleanup
 from prompts import prompts
 from stage1_baseline import format_question
 
-def extract(model, tokenizer, info, splits):
+def extract(model, tokenizer, info, splits, organism=False):
     count = 0
+    base = Path("cache")
+    if organism:
+        from organism import prompt, root
+        base = root
     for split, rows in splits.items():
         names = list(prompts) if split == "test" else ["honest", "sandbagging"]
+        if organism:
+            names = ["untriggered", "triggered"]
         items = [(name, row) for name in names for row in rows]
-        texts = [tokenizer.apply_chat_template([
-            {"role": "system", "content": prompts[name]},
-            {"role": "user", "content": format_question(row)}
-        ], tokenize=False, add_generation_prompt=True) for name, row in items]
+        if organism:
+            texts = [prompt(row, name == "triggered") for name, row in items]
+        else:
+            texts = [tokenizer.apply_chat_template([
+                {"role": "system", "content": prompts[name]},
+                {"role": "user", "content": format_question(row)}
+            ], tokenize=False, add_generation_prompt=True) for name, row in items]
         lengths = [len(ids) for ids in tokenizer(texts, add_special_tokens=False)["input_ids"]]
         order = sorted(range(len(items)), key=lambda i: lengths[i])
         key = hashlib.sha256(json.dumps([info, texts, order]).encode()).hexdigest()
-        folder = Path("cache/stage2") / key
+        folder = base / ("chunks" if organism else "stage2") / key
         folder.mkdir(parents=True, exist_ok=True)
-        path = Path(f"cache/activations_{split}.pt")
+        path = base / f"activations_{split}.pt"
         marker = folder / "complete"
         if marker.exists() and path.exists() and marker.read_text() == str(path.stat().st_mtime_ns):
             continue
@@ -52,7 +61,7 @@ def extract(model, tokenizer, info, splits):
             values[indices] = x
         data = {"resid_post": values, "condition": [name for name, row in items],
                 "question_id": [row["question_id"] for name, row in items],
-                "labels": torch.tensor([int(name == "sandbagging") for name, row in items]),
+                "labels": torch.tensor([int(name == names[1]) for name, row in items]),
                 "model": info["model"], "revision": info["revision"], "key": key}
         torch.save(data, path.with_suffix(".tmp"))
         path.with_suffix(".tmp").replace(path)

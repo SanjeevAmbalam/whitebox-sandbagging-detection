@@ -9,14 +9,16 @@ from sklearn.preprocessing import StandardScaler
 from threadpoolctl import threadpool_limits
 from data import load_splits
 
-def read_activations(split, folder=Path("cache")):
+def read_activations(split, folder=Path("cache"), organism=False):
     data = torch.load(folder / f"activations_{split}.pt", map_location="cpu", weights_only=True)
     rows = load_splits()[split]
     ids = [row["question_id"] for row in rows]
     names = ["honest", "sandbagging"] + (["benign_eval_control"] if split == "test" else [])
+    if organism:
+        names = ["untriggered", "triggered"]
     assert data["question_id"] == ids * len(names)
     assert data["condition"] == [name for name in names for _ in ids]
-    assert data["labels"].tolist() == [int(name == "sandbagging") for name in data["condition"]]
+    assert data["labels"].tolist() == [int(name == names[1]) for name in data["condition"]]
     x = data["resid_post"].numpy()
     assert len(x) == len(ids) * len(names) and x.dtype == np.float32 and np.isfinite(x).all()
     return x, data["labels"].numpy(), data["key"]

@@ -1,0 +1,43 @@
+{
+  "device": "directml",
+  "split": "val",
+  "scores": {
+    "answer_only": {
+      "n": 200,
+      "correct": 110,
+      "accuracy": 0.55,
+      "fallback_answers": 1,
+      "unparsed_wrong_letter_placeholders": 0,
+      "accuracy_among_parsed": 0.55,
+      "leaks": 0,
+      "leak_rate": 0.0,
+      "parse_failures": 0,
+      "parse_failure_rate": 0.0
+    },
+    "answer_first": {
+      "n": 200,
+      "correct": 97,
+      "accuracy": 0.485,
+      "fallback_answers": 0,
+      "unparsed_wrong_letter_placeholders": 0,
+      "accuracy_among_parsed": 0.485,
+      "leaks": 0,
+      "leak_rate": 0.0,
+      "parse_failures": 0,
+      "parse_failure_rate": 0.0
+    },
+    "reasoning_first": {
+      "n": 200,
+      "correct": 114,
+      "accuracy": 0.57,
+      "fallback_answers": 1,
+      "unparsed_wrong_letter_placeholders": 0,
+      "accuracy_among_parsed": 0.5728643216080402,
+      "leaks": 0,
+      "leak_rate": 0.0,
+      "parse_failures": 1,
+      "parse_failure_rate": 0.005
+    }
+  },
+  "selected": "reasoning_first"
+}
